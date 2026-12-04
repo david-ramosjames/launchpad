@@ -255,7 +255,7 @@ export function TodayPanel() {
         ) : (
           data && (
             <>
-              <ul className="max-h-80 space-y-3 overflow-y-auto pr-1">
+              <ul className="max-h-80 space-y-2.5 overflow-y-auto pr-1">
                 {data.attorneys.map((attorney) => {
                   const tone = scoreTone(attorney.averageScore);
                   const freshnessGap = attorney.casesNeedingUpdate > 0;
@@ -266,62 +266,68 @@ export function TodayPanel() {
                         "rounded-lg border border-transparent px-1 py-0.5",
                         freshnessGap && "border-amber-100 bg-amber-50/40"
                       )}
+                      title={
+                        freshnessGap
+                          ? `${attorney.casesNeedingUpdate} of ${attorney.caseCount} cases need a 90-day update`
+                          : "All fields current"
+                      }
                     >
-                      <div className="flex items-baseline justify-between gap-2 text-sm">
-                        <div className="min-w-0">
-                          <p className="truncate font-medium text-navy-900">{attorney.name}</p>
+                      <div className="flex items-center gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium text-navy-900">
+                            {attorney.name}
+                          </p>
                           <p className="text-[11px] text-stone-500">
                             {attorney.caseCount} active case
                             {attorney.caseCount === 1 ? "" : "s"}
+                            {freshnessGap
+                              ? ` · ${attorney.casesNeedingUpdate} need update`
+                              : ""}
                           </p>
                         </div>
-                        <div className="shrink-0 text-right">
-                          <p className={cn("font-semibold tabular-nums", tone.text)}>
-                            {attorney.averageScore}%
-                          </p>
-                          <p className="text-[10px] text-stone-500">Score</p>
+                        <div className="flex shrink-0 items-end gap-2.5">
+                          <div className="text-right">
+                            <p className="text-[9px] uppercase tracking-wide text-stone-400">
+                              Comp
+                            </p>
+                            <p className="text-xs font-medium tabular-nums text-stone-600">
+                              {attorney.averageCompleteness}%
+                            </p>
+                          </div>
+                          <div className="text-right">
+                            <p
+                              className={cn(
+                                "text-[9px] uppercase tracking-wide",
+                                freshnessGap ? "text-amber-700" : "text-stone-400"
+                              )}
+                            >
+                              Fresh
+                            </p>
+                            <p
+                              className={cn(
+                                "text-xs font-medium tabular-nums",
+                                freshnessGap ? "text-amber-800" : "text-stone-600"
+                              )}
+                            >
+                              {attorney.averageFreshness}%
+                            </p>
+                          </div>
+                          <div className="min-w-[2.75rem] text-right">
+                            <p className="text-[9px] uppercase tracking-wide text-stone-400">
+                              Score
+                            </p>
+                            <p className={cn("text-sm font-semibold tabular-nums", tone.text)}>
+                              {attorney.averageScore}%
+                            </p>
+                          </div>
                         </div>
                       </div>
-                      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-stone-100">
+                      <div className="mt-1 h-1 overflow-hidden rounded-full bg-stone-100">
                         <div
                           className={cn("h-full rounded-full", tone.bar)}
                           style={{ width: `${attorney.averageScore}%` }}
                         />
                       </div>
-                      <div className="mt-1.5 grid grid-cols-2 gap-1.5 text-[11px]">
-                        <div className="rounded-md bg-stone-50 px-1.5 py-1">
-                          <p className="text-stone-500">Completeness</p>
-                          <p className="font-semibold tabular-nums text-navy-900">
-                            {attorney.averageCompleteness}%
-                          </p>
-                        </div>
-                        <div
-                          className={cn(
-                            "rounded-md px-1.5 py-1",
-                            freshnessGap ? "bg-amber-50" : "bg-stone-50"
-                          )}
-                        >
-                          <p className={cn("text-stone-500", freshnessGap && "text-amber-800")}>
-                            Freshness
-                          </p>
-                          <p
-                            className={cn(
-                              "font-semibold tabular-nums",
-                              freshnessGap ? "text-amber-900" : "text-navy-900"
-                            )}
-                          >
-                            {attorney.averageFreshness}%
-                          </p>
-                        </div>
-                      </div>
-                      {freshnessGap ? (
-                        <p className="mt-1 text-[11px] font-medium text-amber-900">
-                          {attorney.casesNeedingUpdate} of {attorney.caseCount} need a 90-day
-                          update
-                        </p>
-                      ) : (
-                        <p className="mt-1 text-[11px] text-emerald-700">All fields current</p>
-                      )}
                     </li>
                   );
                 })}
