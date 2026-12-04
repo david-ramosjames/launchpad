@@ -168,6 +168,8 @@ const FRESHNESS_WEIGHT = 0.6;
 const CLOSED_STAGES = new Set(["Disengaged", "Terminated", "Referred"]);
 const EXCLUDED_ATTORNEY_NAMES = new Set(["referred"]);
 
+type PolicyCoverageStatus = "no_coverage" | "pending" | "coverage_exists" | "limits_confirmed";
+
 interface TrackerEntryRow {
   id: string;
   case_id: string | null;
@@ -180,6 +182,10 @@ interface TrackerEntryRow {
   referral_fee: number | null;
   policy_limits: number | null;
   policy_info_source: string | null;
+  policy_coverage: string | null;
+  policy_coverage_validated_at: string | null;
+  policy_coverage_next_due_at: string | null;
+  policy_coverage_needs_classification: boolean | null;
   liability_validated_at: string | null;
   target_resolution_quarter_validated_at: string | null;
   minimum_value_validated_at: string | null;
@@ -207,21 +213,88 @@ function normalizeStage(value: string | null): string {
   return "Onboarding";
 }
 
-function isFresh(validatedAt: string | null, now: number) {
-  if (!validatedAt) return false;
-  const time = Date.parse(validatedAt);
-  if (Number.isNaN(time)) return false;
-  return (now - time) / 86_400_000 < VALIDATION_DAYS;
+function chicagoTodayYmd(date = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: FIRM_TIME_ZONE }).format(date);
 }
 
-function scoreEntry(entry: TrackerEntryRow, caseType: string | null, now: number) {
+/** Calendar-day age in the firm timezone — mirrors case-tracker daysSince. */
+function daysSince(validatedAt: string | null, todayYmd = chicagoTodayYmd()) {
+  if (!validatedAt) return Number.POSITIVE_INFINITY;
+  const day = validatedAt.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return Number.POSITIVE_INFINITY;
+  const start = Date.parse(`${day}T12:00:00Z`);
+  const today = Date.parse(`${todayYmd}T12:00:00Z`);
+  if (Number.isNaN(start) || Number.isNaN(today)) return Number.POSITIVE_INFINITY;
+  return Math.floor((today - start) / 86_400_000);
+}
+
+function isFresh(validatedAt: string | null, todayYmd = chicagoTodayYmd()) {
+  return daysSince(validatedAt, todayYmd) < VALIDATION_DAYS;
+}
+
+function normalizePolicyCoverage(value: string | null): PolicyCoverageStatus | null {
+  if (
+    value === "no_coverage" ||
+    value === "pending" ||
+    value === "coverage_exists" ||
+    value === "limits_confirmed"
+  ) {
+    return value;
+  }
+  return null;
+}
+
+function policyCoverageCompletenessOk(entry: TrackerEntryRow) {
+  if (entry.policy_coverage_needs_classification) return false;
+  const coverage = normalizePolicyCoverage(entry.policy_coverage);
+  if (!coverage) return entry.policy_limits != null;
+  if (coverage === "no_coverage" || coverage === "pending") {
+    return entry.policy_limits == null || entry.policy_limits === 0;
+  }
+  if (coverage === "limits_confirmed") {
+    return entry.policy_limits != null && entry.policy_limits > 0;
+  }
+  // coverage_exists
+  return entry.policy_limits != null && entry.policy_limits >= 0;
+}
+
+function policyCoverageRequiresRecurringValidation(coverage: PolicyCoverageStatus | null) {
+  return coverage === "pending" || coverage === "coverage_exists";
+}
+
+function isPolicyCoverageValidationDue(entry: TrackerEntryRow, todayYmd = chicagoTodayYmd()) {
+  if (entry.policy_coverage_needs_classification) return true;
+  const coverage = normalizePolicyCoverage(entry.policy_coverage);
+  if (!policyCoverageRequiresRecurringValidation(coverage)) return false;
+  const nextDue = entry.policy_coverage_next_due_at?.slice(0, 10) ?? null;
+  if (nextDue) return nextDue <= todayYmd;
+  if (!entry.policy_coverage_validated_at) return true;
+  return daysSince(entry.policy_coverage_validated_at, todayYmd) >= VALIDATION_DAYS;
+}
+
+/** Policy freshness — mirrors case-tracker isValidationFieldFresh("policyLimits"). */
+function isPolicyFresh(entry: TrackerEntryRow, todayYmd = chicagoTodayYmd()) {
+  if (entry.policy_coverage_needs_classification) return false;
+  const coverage = normalizePolicyCoverage(entry.policy_coverage);
+  if (!coverage) {
+    // Legacy unclassified: 90-day clock on policy_limits_validated_at.
+    if (entry.policy_limits == null) return false;
+    return isFresh(entry.policy_limits_validated_at, todayYmd);
+  }
+  if (!policyCoverageRequiresRecurringValidation(coverage)) {
+    return policyCoverageCompletenessOk(entry);
+  }
+  return !isPolicyCoverageValidationDue(entry, todayYmd);
+}
+
+function scoreEntry(entry: TrackerEntryRow, caseType: string | null, todayYmd = chicagoTodayYmd()) {
   const completeness = [
     filled(caseType),
     filled(entry.liability),
     filled(entry.target_resolution_quarter),
     entry.minimum_value != null,
     entry.referral_fee != null,
-    entry.policy_limits != null,
+    policyCoverageCompletenessOk(entry),
     filled(entry.policy_info_source),
   ];
   const completenessPercent = Math.round(
@@ -231,14 +304,14 @@ function scoreEntry(entry: TrackerEntryRow, caseType: string | null, now: number
   const liability = entry.liability?.trim() ?? "";
   const liabilityFresh =
     (liability !== "" && liability !== "Pending") ||
-    (liability !== "" && isFresh(entry.liability_validated_at, now));
+    (liability !== "" && isFresh(entry.liability_validated_at, todayYmd));
 
   const freshness = [
     liabilityFresh,
     filled(entry.target_resolution_quarter) &&
-      isFresh(entry.target_resolution_quarter_validated_at, now),
-    entry.minimum_value != null && isFresh(entry.minimum_value_validated_at, now),
-    entry.policy_limits != null && isFresh(entry.policy_limits_validated_at, now),
+      isFresh(entry.target_resolution_quarter_validated_at, todayYmd),
+    entry.minimum_value != null && isFresh(entry.minimum_value_validated_at, todayYmd),
+    policyCoverageCompletenessOk(entry) && isPolicyFresh(entry, todayYmd),
   ];
   const freshnessPercent = Math.round(
     (freshness.filter(Boolean).length / freshness.length) * 100
@@ -262,7 +335,7 @@ export async function getAttorneyScores(): Promise<AttorneyScoreSummary[]> {
   const [entries, results, cases, contacts] = await Promise.all([
     selectAll<TrackerEntryRow>(
       "case_tracker_entries",
-      "select=id,case_id,case_stage,case_type,attorney_contact_id,liability,target_resolution_quarter,minimum_value,referral_fee,policy_limits,policy_info_source,liability_validated_at,target_resolution_quarter_validated_at,minimum_value_validated_at,policy_limits_validated_at"
+      "select=id,case_id,case_stage,case_type,attorney_contact_id,liability,target_resolution_quarter,minimum_value,referral_fee,policy_limits,policy_info_source,policy_coverage,policy_coverage_validated_at,policy_coverage_next_due_at,policy_coverage_needs_classification,liability_validated_at,target_resolution_quarter_validated_at,minimum_value_validated_at,policy_limits_validated_at"
     ),
     selectAll<ResultRow>(
       "case_tracker_results",
@@ -275,7 +348,7 @@ export async function getAttorneyScores(): Promise<AttorneyScoreSummary[]> {
   const resultByEntry = new Map(results.map((r) => [r.tracker_entry_id, r]));
   const caseTypeById = new Map(cases.map((c) => [c.id, c.case_type]));
   const contactById = new Map(contacts.map((c) => [c.id, c]));
-  const now = Date.now();
+  const todayYmd = chicagoTodayYmd();
 
   const byAttorney = new Map<string, ReturnType<typeof scoreEntry>[]>();
 
@@ -298,7 +371,7 @@ export async function getAttorneyScores(): Promise<AttorneyScoreSummary[]> {
         : entry.case_type;
 
     const list = byAttorney.get(attorney.id) ?? [];
-    list.push(scoreEntry(entry, caseType, now));
+    list.push(scoreEntry(entry, caseType, todayYmd));
     byAttorney.set(attorney.id, list);
   }
 

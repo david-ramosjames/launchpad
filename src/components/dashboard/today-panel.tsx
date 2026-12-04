@@ -241,7 +241,9 @@ export function TodayPanel() {
           <PanelHeadingLink href={CASE_TRACKER_URL} icon={Gauge}>
             Case Tracker
           </PanelHeadingLink>
-          <p className="mt-0.5 text-xs text-stone-500">Team case completeness</p>
+          <p className="mt-0.5 text-xs text-stone-500">
+            Case Tracker Score — 40% completeness, 60% 90-day freshness
+          </p>
         </div>
 
         {loading && !data ? (
@@ -253,21 +255,32 @@ export function TodayPanel() {
         ) : (
           data && (
             <>
-              <ul className="max-h-80 space-y-2.5 overflow-y-auto pr-1">
+              <ul className="max-h-80 space-y-3 overflow-y-auto pr-1">
                 {data.attorneys.map((attorney) => {
                   const tone = scoreTone(attorney.averageScore);
+                  const freshnessGap = attorney.casesNeedingUpdate > 0;
                   return (
                     <li
                       key={attorney.attorneyId}
-                      title={`Updated info ${attorney.averageFreshness}% · ${attorney.casesNeedingUpdate} of ${attorney.caseCount} cases need an update`}
+                      className={cn(
+                        "rounded-lg border border-transparent px-1 py-0.5",
+                        freshnessGap && "border-amber-100 bg-amber-50/40"
+                      )}
                     >
                       <div className="flex items-baseline justify-between gap-2 text-sm">
-                        <span className="truncate font-medium text-navy-900">
-                          {attorney.name}
-                        </span>
-                        <span className={cn("shrink-0 font-semibold tabular-nums", tone.text)}>
-                          {attorney.averageScore}%
-                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-navy-900">{attorney.name}</p>
+                          <p className="text-[11px] text-stone-500">
+                            {attorney.caseCount} active case
+                            {attorney.caseCount === 1 ? "" : "s"}
+                          </p>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <p className={cn("font-semibold tabular-nums", tone.text)}>
+                            {attorney.averageScore}%
+                          </p>
+                          <p className="text-[10px] text-stone-500">Score</p>
+                        </div>
                       </div>
                       <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-stone-100">
                         <div
@@ -275,10 +288,40 @@ export function TodayPanel() {
                           style={{ width: `${attorney.averageScore}%` }}
                         />
                       </div>
-                      <p className="mt-0.5 text-[11px] text-stone-500">
-                        Completeness {attorney.averageCompleteness}% · {attorney.caseCount}{" "}
-                        active cases
-                      </p>
+                      <div className="mt-1.5 grid grid-cols-2 gap-1.5 text-[11px]">
+                        <div className="rounded-md bg-stone-50 px-1.5 py-1">
+                          <p className="text-stone-500">Completeness</p>
+                          <p className="font-semibold tabular-nums text-navy-900">
+                            {attorney.averageCompleteness}%
+                          </p>
+                        </div>
+                        <div
+                          className={cn(
+                            "rounded-md px-1.5 py-1",
+                            freshnessGap ? "bg-amber-50" : "bg-stone-50"
+                          )}
+                        >
+                          <p className={cn("text-stone-500", freshnessGap && "text-amber-800")}>
+                            Freshness
+                          </p>
+                          <p
+                            className={cn(
+                              "font-semibold tabular-nums",
+                              freshnessGap ? "text-amber-900" : "text-navy-900"
+                            )}
+                          >
+                            {attorney.averageFreshness}%
+                          </p>
+                        </div>
+                      </div>
+                      {freshnessGap ? (
+                        <p className="mt-1 text-[11px] font-medium text-amber-900">
+                          {attorney.casesNeedingUpdate} of {attorney.caseCount} need a 90-day
+                          update
+                        </p>
+                      ) : (
+                        <p className="mt-1 text-[11px] text-emerald-700">All fields current</p>
+                      )}
                     </li>
                   );
                 })}
@@ -286,7 +329,7 @@ export function TodayPanel() {
               <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-stone-100 pt-2 text-[11px] text-stone-500">
                 <span className="flex items-center gap-1">
                   <span className="h-2 w-2 rounded-full bg-amber-400" />
-                  Watch: below {WATCH_BELOW}%
+                  Watch: Score below {WATCH_BELOW}%
                 </span>
                 <span className="flex items-center gap-1">
                   <span className="h-2 w-2 rounded-full bg-pink-500" />
